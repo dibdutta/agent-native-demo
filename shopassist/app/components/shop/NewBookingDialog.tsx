@@ -1,8 +1,9 @@
-import { actionErrorMessage, useActionMutation, useActionQuery } from "@agent-native/core/client/hooks";
+import { useActionMutation, useActionQuery } from "@agent-native/core/client/hooks";
 import { useT } from "@agent-native/core/client/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { shopErrorMessage } from "@/lib/shop-errors";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -67,7 +68,7 @@ export function NewBookingDialog({
       setNotes("");
       onOpenChange(false);
     },
-    onError: (error) => toast.error(actionErrorMessage(error) ?? t("shop.bookFailed")),
+    onError: (error) => toast.error(shopErrorMessage(error, t("shop.bookFailed"))),
   });
 
   const canSubmit = Boolean(serviceId && startsAt && phone.replace(/\D/g, "").length >= 10 && (!isGarage || reg.trim()));

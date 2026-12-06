@@ -82,6 +82,43 @@ describe("settings", () => {
     ).rejects.toMatchObject({ code: "invalid_input" });
   });
 
+  it("normalises contacts and location, drops duplicates, and rejects bad values without partial writes", async () => {
+    const o = await updateShop(db, {
+      orgId: "garage",
+      actor: owner,
+      location: { pincode: " 411026 ", mapUrl: "https://maps.app.goo.gl/abc123", address: "  " },
+      contacts: [
+        { kind: "phone", value: "020 2712 3456", label: "Landline" },
+        { kind: "whatsapp", value: "98200 11223" },
+        { kind: "whatsapp", value: "+91 98200 11223" }, // duplicate after normalising
+        { kind: "email", value: "Hello@SharmaAuto.IN" },
+        { kind: "website", value: "sharmaauto.in" },
+        { kind: "instagram", value: "https://www.instagram.com/sharma.auto/" },
+      ],
+    });
+    expect(o?.locations[0]).toMatchObject({ pincode: "411026", mapUrl: "https://maps.app.goo.gl/abc123", address: null });
+    expect(o?.contacts.map((c) => [c.kind, c.value])).toEqual([
+      ["phone", "020 2712 3456"],
+      ["whatsapp", "+919820011223"],
+      ["email", "hello@sharmaauto.in"],
+      ["website", "https://sharmaauto.in/"],
+      ["instagram", "@sharma.auto"],
+    ]);
+
+    for (const bad of [
+      { contacts: [{ kind: "whatsapp" as const, value: "12345" }] },
+      { contacts: [{ kind: "email" as const, value: "not-an-email" }] },
+      { contacts: [{ kind: "website" as const, value: "javascript:alert(1)" }] },
+      { location: { pincode: "41102" } },
+      { location: { mapUrl: "http://maps.example.com" } },
+    ]) {
+      await expect(updateShop(db, { orgId: "garage", actor: owner, ...bad })).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    const after = await getShopOverview(db, "garage");
+    expect(after?.contacts).toHaveLength(5); // failed saves changed nothing
+    expect(after?.locations[0]?.pincode).toBe("411026");
+  });
+
   it("adds a service offered by chosen stylists only, and refuses other shops' staff", async () => {
     const salon = (await getShopOverview(db, "salon"))!;
     const garage = (await getShopOverview(db, "garage"))!;

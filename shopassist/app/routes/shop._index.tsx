@@ -1,4 +1,4 @@
-import { actionErrorMessage, useActionMutation, useActionQuery } from "@agent-native/core/client/hooks";
+import { useActionMutation, useActionQuery } from "@agent-native/core/client/hooks";
 import { useT } from "@agent-native/core/client/i18n";
 import { ResourceStateBoundary, SafeDestructiveAction } from "@agent-native/toolkit/craft";
 import { IconBrandWhatsapp, IconChevronLeft, IconChevronRight, IconPlus } from "@tabler/icons-react";
@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
+import { shopErrorMessage } from "@/lib/shop-errors";
 import { NewBookingDialog } from "@/components/shop/NewBookingDialog";
 import { type ShopOverview, shopTimeZone } from "@/components/shop/types";
 import { Badge } from "@/components/ui/badge";
@@ -60,7 +61,7 @@ export default function ShopBookings() {
 
   const update = useActionMutation("update-appointment", {
     onSuccess: () => toast.success(t("shop.updated")),
-    onError: (error) => toast.error(actionErrorMessage(error) ?? t("shop.updateFailed")),
+    onError: (error) => toast.error(shopErrorMessage(error, t("shop.updateFailed"))),
   });
 
   const go = (d: string) => setParams((p) => (p.set("date", d), p), { replace: true });

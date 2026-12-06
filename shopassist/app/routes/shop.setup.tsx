@@ -1,11 +1,12 @@
-import { actionErrorMessage, useActionMutation } from "@agent-native/core/client/hooks";
+import { useActionMutation } from "@agent-native/core/client/hooks";
 import { useT } from "@agent-native/core/client/i18n";
 import { SafeDestructiveAction } from "@agent-native/toolkit/craft";
-import { IconPlus } from "@tabler/icons-react";
+import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useOutletContext } from "react-router";
 import { toast } from "sonner";
 
+import { shopErrorMessage } from "@/lib/shop-errors";
 import { type ShopOverview, shopTimeZone } from "@/components/shop/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +33,7 @@ function useSave<N extends "update-shop" | "save-service" | "save-staff-or-bay" 
   const t = useT();
   return useActionMutation(name, {
     onSuccess: () => toast.success(t("shop.saved")),
-    onError: (error) => toast.error(actionErrorMessage(error) ?? t("shop.saveFailed")),
+    onError: (error) => toast.error(shopErrorMessage(error, t("shop.saveFailed"))),
   });
 }
 
@@ -45,6 +46,8 @@ function ProfileSection({ o }: { o: ShopOverview }) {
   const [description, setDescription] = useState(o.shop.description ?? "");
   const [address, setAddress] = useState(o.locations[0]?.address ?? "");
   const [city, setCity] = useState(o.locations[0]?.city ?? "");
+  const [pincode, setPincode] = useState(o.locations[0]?.pincode ?? "");
+  const [mapUrl, setMapUrl] = useState(o.locations[0]?.mapUrl ?? "");
   return (
     <Section title={t("shop.profile")}>
       <form
@@ -53,7 +56,12 @@ function ProfileSection({ o }: { o: ShopOverview }) {
           e.preventDefault();
           save.mutate({
             profile: { name: name.trim(), description: description.trim() || null },
-            location: { address: address.trim() || null, city: city.trim() || null },
+            location: {
+              address: address.trim() || null,
+              city: city.trim() || null,
+              pincode: pincode.trim() || null,
+              mapUrl: mapUrl.trim() || null,
+            },
           });
         }}
       >
@@ -69,11 +77,140 @@ function ProfileSection({ o }: { o: ShopOverview }) {
           <Label htmlFor="p-address">{t("shop.address")}</Label>
           <Input id="p-address" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={200} />
         </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="p-pincode">{t("shop.pincode")}</Label>
+          <Input
+            id="p-pincode"
+            value={pincode}
+            onChange={(e) => setPincode(e.target.value)}
+            inputMode="numeric"
+            pattern="[1-9][0-9]{5}"
+            maxLength={6}
+            placeholder="411026"
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="p-map">{t("shop.mapUrl")}</Label>
+          <Input
+            id="p-map"
+            type="url"
+            value={mapUrl}
+            onChange={(e) => setMapUrl(e.target.value)}
+            maxLength={500}
+            placeholder="https://maps.app.goo.gl/…"
+          />
+          <span className="text-xs text-muted-foreground">{t("shop.mapUrlHint")}</span>
+        </div>
         <div className="grid gap-1.5 sm:col-span-2">
           <Label htmlFor="p-desc">{t("shop.description")}</Label>
           <Input id="p-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
         </div>
         <Button type="submit" size="sm" className="justify-self-start" disabled={save.isPending}>
+          {save.isPending ? t("shop.saving") : t("shop.save")}
+        </Button>
+      </form>
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------- contacts
+
+type ContactKind = ShopOverview["contacts"][number]["kind"];
+const CONTACT_KINDS: ContactKind[] = ["phone", "whatsapp", "email", "website", "instagram"];
+const CONTACT_PLACEHOLDER: Record<ContactKind, string> = {
+  phone: "98000 00001 or 020 2712 3456",
+  whatsapp: "98000 00001",
+  email: "hello@myshop.in",
+  website: "myshop.in",
+  instagram: "@myshop",
+};
+type ContactRow = { key: string; kind: ContactKind; value: string; label: string };
+let contactKey = 0;
+const toRows = (o: ShopOverview): ContactRow[] =>
+  o.contacts.map((c) => ({ key: c.id, kind: c.kind, value: c.value, label: c.label ?? "" }));
+
+function ContactsSection({ o }: { o: ShopOverview }) {
+  const t = useT();
+  const save = useSave("update-shop");
+  const [rows, setRows] = useState<ContactRow[]>(() => toRows(o));
+  // After a save, show the normalised values the server stored (e.g. +91…).
+  useEffect(() => setRows(toRows(o)), [o.contacts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const update = (key: string, patch: Partial<ContactRow>) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const add = () =>
+    setRows((rs) => [
+      ...rs,
+      { key: `new-${++contactKey}`, kind: rs.some((r) => r.kind === "phone") ? "whatsapp" : "phone", value: "", label: "" },
+    ]);
+  return (
+    <Section
+      title={t("shop.contacts")}
+      aside={
+        <Button type="button" variant="ghost" size="sm" onClick={add} disabled={rows.length >= 20}>
+          <IconPlus className="size-4" /> {t("shop.addContact")}
+        </Button>
+      }
+    >
+      <p className="text-xs text-muted-foreground">{t("shop.contactsHint")}</p>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate({
+            contacts: rows
+              .filter((r) => r.value.trim())
+              .map((r) => ({ kind: r.kind, value: r.value.trim(), ...(r.label.trim() ? { label: r.label.trim() } : {}) })),
+          });
+        }}
+      >
+        {rows.length === 0 ? (
+          <p className="rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+            {t("shop.noContacts")}
+          </p>
+        ) : (
+          rows.map((r, i) => (
+            <div key={r.key} className="grid grid-cols-[8.5rem_1fr_auto] gap-2 sm:grid-cols-[9rem_1fr_10rem_auto]">
+              <Select value={r.kind} onValueChange={(v) => update(r.key, { kind: v as ContactKind })}>
+                <SelectTrigger aria-label={t("shop.contactType")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CONTACT_KINDS.map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {t(`shop.contactKind.${k}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                aria-label={t("shop.contactValue", { n: i + 1 })}
+                value={r.value}
+                onChange={(e) => update(r.key, { value: e.target.value })}
+                placeholder={CONTACT_PLACEHOLDER[r.kind]}
+                maxLength={200}
+                inputMode={r.kind === "phone" || r.kind === "whatsapp" ? "tel" : r.kind === "email" ? "email" : "text"}
+              />
+              <Input
+                aria-label={t("shop.contactLabel", { n: i + 1 })}
+                className="col-span-2 sm:col-span-1 sm:col-start-3 max-sm:order-last"
+                value={r.label}
+                onChange={(e) => update(r.key, { label: e.target.value })}
+                placeholder={t("shop.contactLabelPlaceholder")}
+                maxLength={60}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("shop.removeContact")}
+                onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+              >
+                <IconTrash className="size-4" />
+              </Button>
+            </div>
+          ))
+        )}
+        <Button type="submit" size="sm" className="self-start" disabled={save.isPending}>
           {save.isPending ? t("shop.saving") : t("shop.save")}
         </Button>
       </form>
@@ -382,6 +519,7 @@ export default function ShopSetup() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col">
       <ProfileSection o={o} />
+      <ContactsSection o={o} />
       <RulesSection o={o} />
       <ServicesSection o={o} />
       <TeamSection o={o} />

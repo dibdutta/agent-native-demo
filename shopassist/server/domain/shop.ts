@@ -12,6 +12,7 @@ import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import * as schema from "../db/schema.js";
 import { type Actor, type Db, DEFAULT_PREFERENCES, getBookingPreferences } from "./booking.js";
 import { BookingError } from "./errors.js";
+import { normalizeContact, normalizeMapUrl, normalizePincode } from "./normalize.js";
 import { assertTimeZone } from "./time.js";
 
 const {
@@ -357,11 +358,21 @@ export async function updateShop(db: Db, input: UpdateShopInput) {
         .where(eq(shops.id, shop.id));
     }
     if (input.location) {
+      const l = input.location;
+      const blankToNull = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() || null);
+      const pincode = blankToNull(l.pincode);
+      const mapUrl = blankToNull(l.mapUrl);
+      const location = definedOnly({
+        address: blankToNull(l.address),
+        city: blankToNull(l.city),
+        pincode: pincode ? normalizePincode(pincode) : pincode,
+        mapUrl: mapUrl ? normalizeMapUrl(mapUrl) : mapUrl,
+      });
       const [loc] = await tx.select({ id: locations.id }).from(locations).where(eq(locations.orgId, input.orgId)).limit(1);
       if (loc) {
         await tx
           .update(locations)
-          .set({ ...definedOnly(input.location), updatedAt: now })
+          .set({ ...location, updatedAt: now })
           .where(eq(locations.id, loc.id));
       }
     }
@@ -374,18 +385,19 @@ export async function updateShop(db: Db, input: UpdateShopInput) {
         .onConflictDoUpdate({ target: bookingPreferences.orgId, set: { ...merged, updatedAt: now } });
     }
     if (input.contacts) {
-      await tx.delete(shopContacts).where(eq(shopContacts.orgId, input.orgId));
-      if (input.contacts.length) {
-        await tx.insert(shopContacts).values(
-          input.contacts.slice(0, 20).map((c) => ({
-            id: randomUUID(),
-            orgId: input.orgId,
-            kind: c.kind,
-            value: c.value.trim().slice(0, 200),
-            label: c.label?.slice(0, 60) ?? null,
-          })),
-        );
+      if (input.contacts.length > 20) {
+        throw new BookingError("invalid_input", "At most 20 contacts", { field: "contacts" });
       }
+      const seen = new Set<string>();
+      const rows = input.contacts.flatMap((c) => {
+        const value = normalizeContact(c.kind, c.value);
+        const key = `${c.kind}:${value.toLowerCase()}`;
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [{ id: randomUUID(), orgId: input.orgId, kind: c.kind, value, label: c.label?.trim().slice(0, 60) || null }];
+      });
+      await tx.delete(shopContacts).where(eq(shopContacts.orgId, input.orgId));
+      if (rows.length) await tx.insert(shopContacts).values(rows);
     }
     await audit(tx, input.orgId, input.actor, "update-shop", "shop", shop.id, {
       sections: Object.keys(input).filter((k) => !["orgId", "actor"].includes(k)),

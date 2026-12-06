@@ -1,9 +1,10 @@
-import { actionErrorMessage, useActionMutation } from "@agent-native/core/client/hooks";
+import { useActionMutation } from "@agent-native/core/client/hooks";
 import { useT } from "@agent-native/core/client/i18n";
 import { IconBuildingStore, IconCar, IconScissors } from "@tabler/icons-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { shopErrorMessage } from "@/lib/shop-errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +19,7 @@ export function Onboarding() {
   const [city, setCity] = useState("");
   const setup = useActionMutation("setup-shop", {
     onSuccess: () => toast.success(t("shop.created")),
-    onError: (error) => toast.error(actionErrorMessage(error) ?? t("shop.saveFailed")),
+    onError: (error) => toast.error(shopErrorMessage(error, t("shop.saveFailed"))),
   });
 
   const options: Array<{ value: Vertical; label: string; hint: string; icon: typeof IconScissors }> = [

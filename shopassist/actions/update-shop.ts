@@ -21,8 +21,8 @@ export default defineAction({
       .object({
         address: z.string().max(200).nullable().optional(),
         city: z.string().max(60).nullable().optional(),
-        pincode: z.string().regex(/^\d{6}$/).nullable().optional(),
-        mapUrl: z.string().url().max(500).nullable().optional(),
+        pincode: z.string().max(10).nullable().optional().describe("6-digit PIN code"),
+        mapUrl: z.string().max(500).nullable().optional().describe("https link from Google Maps → Share"),
       })
       .optional(),
     preferences: z
@@ -41,13 +41,13 @@ export default defineAction({
       .array(
         z.object({
           kind: z.enum(CONTACT_KINDS),
-          value: z.string().min(3).max(200),
-          label: z.string().max(60).optional(),
+          value: z.string().min(1).max(200).describe("phone/whatsapp: mobile or landline; website: domain or URL; instagram: handle"),
+          label: z.string().max(60).optional().describe("e.g. Front desk, Owner"),
         }),
       )
       .max(20)
       .optional()
-      .describe("Full replacement list of public contacts"),
+      .describe("Full replacement list of public contacts shown to customers; read current ones with get-shop first"),
   }),
   mcpTool: false, // POC: MCP exposure decided with the external-agent review
   run: async (args, ctx) => {
