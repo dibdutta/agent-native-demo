@@ -18,13 +18,19 @@ export interface NavigationState {
   path?: string;
   publicPath?: string;
   threadId?: string;
+  /** Shop bookings day being viewed (shop-local YYYY-MM-DD). */
+  date?: string;
 }
 
 export function useNavigationState() {
   useAgentRouteState<NavigationState>({
     browserTabId: TAB_ID,
     requestSource: TAB_ID,
-    getNavigationState: ({ pathname }) => navigationStateForPath(pathname),
+    getNavigationState: ({ pathname, searchParams }) => {
+      const state = navigationStateForPath(pathname);
+      const date = searchParams?.get("date");
+      return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { ...state, date } : state;
+    },
     getCommandPath: commandPathForNavigation,
   });
 }
@@ -73,6 +79,8 @@ export function navigationStateForPath(pathname: string): NavigationState {
 }
 
 function viewForPath(pathname: string): string {
+  if (pathname.startsWith("/shop/setup")) return "shop-setup";
+  if (pathname === "/shop" || pathname.startsWith("/shop/")) return "shop-bookings";
   if (isChatPathname(pathname)) return "chat";
   if (pathname === HOME_PATH) return "home";
   if (pathname.startsWith("/database")) return "database";
@@ -93,6 +101,10 @@ function pathForView(view?: string): string {
       return NEW_CHAT_PATH;
     case "home":
       return HOME_PATH;
+    case "shop-bookings":
+      return "/shop";
+    case "shop-setup":
+      return "/shop/setup";
     case "database":
       return "/database";
     case "extensions":
@@ -112,6 +124,9 @@ function pathForView(view?: string): string {
 
 export function pathForCommand(command: any): string {
   const path = pathForView(command?.view);
+  if (command?.view === "shop-bookings" && typeof command?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(command.date)) {
+    return `/shop?date=${command.date}`;
+  }
   if (command?.view !== "chat" && command?.view !== "ask") return path;
   const threadId =
     typeof command?.threadId === "string" ? command.threadId.trim() : "";

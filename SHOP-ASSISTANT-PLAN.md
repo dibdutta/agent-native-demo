@@ -137,8 +137,8 @@ WhatsApp send   ◄────── │  automations: reminders, no-show, dige
 | | **Owner Assistant** | **Customer Receptionist** |
 |---|---|---|
 | Who | Signed-in shop owner/staff (own shop only) | Anonymous public: WhatsApp / booking page |
-| Runtime | **Framework agent as-is**: web chat sidebar **+ built-in WhatsApp messaging channel** for the owner's own phone (no custom code) | Our WhatsApp webhook resolves **shop by code** and **customer by sender number**, then runs an agent loop (AI SDK + OpenAI) with **only the public actions** loaded |
-| Tools | All owner actions; `needsApproval` on bulk changes and customer messaging | Public `defineAction`s only (see §7), scoped to that shop + that customer |
+| Runtime | **Framework agent as-is**: web chat sidebar **+ built-in WhatsApp messaging channel** for the owner's own phone (no custom code) | Our WhatsApp webhook resolves **shop by code** and **customer by sender number**, then runs an agent loop (AI SDK + OpenAI) with **only the session-bound customer tools** loaded |
+| Tools | All owner actions; `needsApproval` on bulk changes and customer messaging | Session-bound customer tools only (`server/receptionist/tools.ts`, see §7); shop + customer fixed by the session |
 | Model | Stronger OpenAI model (low volume) | Cheap/fast OpenAI model; buttons first, LLM only for free text; step + token caps |
 | Skills | `salon-ops`, `garage-ops`, `shop-setup`, `reports` | `salon-booking`, `garage-booking`, Hinglish replies, handoff |
 
@@ -197,7 +197,7 @@ Every tenant table has `org_id` (shop) + timestamps. Postgres **Row-Level Securi
 **Owner/admin:** `update-business-profile`, `upsert-location`, `upsert-contact`, `upsert-service`, `set-weekly-availability`, `add-availability-exception`, `update-booking-preferences`, `update-branding`, `list-appointments`, `create-appointment`, `confirm-appointment`, `reschedule-appointment`, `cancel-appointment`, `mark-no-show`, `list-customers`, `send-message-to-customer`, `get-report`, `connect-whatsapp`, `preview-template`
 
 **Public (customer):** `get-business-info`, `list-locations`, `list-services`, `get-available-slots`, `hold-slot`, `create-booking`, `list-my-bookings`, `reschedule-my-booking`, `cancel-my-booking`, `handoff-to-human`
-_(Normal `defineAction` files. Called by the public booking page, loaded alone into the Customer Receptionist session, and usable by the Owner Assistant. The shop and customer come from the session's routing context, never from tool arguments.)_
+_(Built in step 5 as **session-bound tools**, not `defineAction`s: `createReceptionistTools(db, {orgId, phone, channel})` in `server/receptionist/tools.ts`, strict zod schemas, all logic in `server/domain/*`. Reason: every `defineAction` is also an HTTP/CLI/MCP endpoint, and an anonymous action that takes a phone number would let anyone read another customer's bookings. The shop and customer come from the verified session (WhatsApp sender, or OTP on the booking page), never from tool arguments. The public booking page will call the same tools through custom `/api/public/*` routes. Owners use the equivalent owner actions.)_
 
 **Platform admin:** `list-tenants`, `set-plan`, `suspend-tenant`, `get-usage`, `impersonate` (audited)
 

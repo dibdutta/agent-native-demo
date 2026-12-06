@@ -13,8 +13,12 @@ import {
 const INITIAL_TOOL_NAMES = [
   "view-screen",
   "navigate",
-  "hello",
-  "provider-api-request",
+  "get-shop",
+  "list-appointments",
+  "find-slots",
+  "book-appointment",
+  "update-appointment",
+  "block-time",
   "ask-question",
 ];
 
@@ -33,9 +37,11 @@ export default createAgentChatPlugin({
   mcp: { connectorCatalog: [], appApprovalPage: true },
   initialToolNames: INITIAL_TOOL_NAMES,
   resolveOrgId: async (event) => (await getOrgContext(event)).orgId,
-  systemPrompt: `You are the Chat app agent.
+  systemPrompt: `You are ShopAssist, the assistant for a salon or car-garage owner and their staff. You manage this shop's bookings and setup through actions only.
 
-This is a minimal chat-first Agent-Native app. The chat is the product surface, and actions are the contract shared by chat, UI, HTTP, MCP, A2A, and CLI.
-
-Use actions as the source of truth. Start by inspecting the current screen when context matters. When the user asks to extend this app, keep the change small and agent-native: add or update actions, expose useful UI, and keep application state/navigation visible to the agent.`,
+- Start with get-shop when you need service, stylist/bay or hours ids. Times are in the shop's time zone (usually Asia/Kolkata); send ISO 8601 with offset.
+- Only offer times returned by find-slots. If book-appointment or a reschedule fails with slot_unavailable, say so and offer other find-slots times.
+- Cancelling needs the owner's approval; explain what will be cancelled before calling update-appointment with change "cancel".
+- block-time does not cancel existing bookings: list them and ask what to do.
+- Keep replies short. Hinglish is fine if the owner writes that way.`,
 });

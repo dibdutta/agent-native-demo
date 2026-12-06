@@ -9,7 +9,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { and, asc, eq, gt, gte, inArray, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lt, ne, or } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import * as schema from "../db/schema.js";
@@ -131,6 +131,8 @@ export interface AvailabilityRequest {
   locationId?: string | undefined;
   resourceId?: string | undefined;
   now?: Date | undefined;
+  /** Ignore this appointment's own time (when rescheduling it). */
+  excludeAppointmentId?: string | undefined;
 }
 
 export interface LocationSlots {
@@ -203,6 +205,7 @@ export async function getAvailableSlots(
       rows.map((r) => r.id),
       { start: rangeStart, end: rangeEnd },
       now,
+      req.excludeAppointmentId,
     );
     const slots = computeSlots(
       {
@@ -231,6 +234,7 @@ async function loadResourceInputs(
   resourceIds: string[],
   range: Interval,
   now: Date,
+  excludeAppointmentId?: string,
 ): Promise<ResourceAvailabilityInput[]> {
   const [rules, closures, booked] = await Promise.all([
     db
@@ -262,6 +266,7 @@ async function loadResourceInputs(
           lt(appointments.blockStartsAt, range.end),
           gt(appointments.blockEndsAt, range.start),
           blockingPredicate(now),
+          excludeAppointmentId ? ne(appointments.id, excludeAppointmentId) : undefined,
         ),
       ),
   ]);
@@ -425,7 +430,16 @@ export async function createBooking(db: Db, input: CreateBookingInput) {
   });
 }
 
-async function findOfferedSlot(db: Db, input: CreateBookingInput, now: Date) {
+interface SlotLookup {
+  orgId: string;
+  serviceId: string;
+  startsAt: Date;
+  locationId?: string | undefined;
+  resourceId?: string | undefined;
+  excludeAppointmentId?: string | undefined;
+}
+
+async function findOfferedSlot(db: Db, input: SlotLookup, now: Date) {
   // Look at the local day of the requested start in each candidate location.
   const locs = await db
     .select({ id: locations.id, timezone: locations.timezone })
@@ -447,6 +461,7 @@ async function findOfferedSlot(db: Db, input: CreateBookingInput, now: Date) {
       fromDate: day,
       toDate: day,
       now,
+      excludeAppointmentId: input.excludeAppointmentId,
     });
     const slot = found?.slots.find((s) => s.startsAt.getTime() === input.startsAt.getTime());
     if (slot) return { locationId: loc.id, resourceIds: slot.resourceIds };
@@ -520,6 +535,112 @@ async function upsertVehicle(
     fuelType: v.fuelType ?? null,
   });
   return id;
+}
+
+// ---------------------------------------------------------------- reschedule
+
+/**
+ * Move a pending/confirmed booking to a new start (optionally another
+ * stylist/bay). Same rules as a new booking; its own old time is ignored.
+ */
+export async function rescheduleBooking(
+  db: Db,
+  args: {
+    orgId: string;
+    appointmentId: string;
+    startsAt: Date;
+    resourceId?: string | undefined;
+    actor: Actor;
+    now?: Date | undefined;
+  },
+) {
+  const now = args.now ?? new Date();
+  const [appt] = await db
+    .select()
+    .from(appointments)
+    .where(and(eq(appointments.orgId, args.orgId), eq(appointments.id, args.appointmentId)))
+    .limit(1);
+  if (!appt) throw new BookingError("not_found", "Booking not found", { appointmentId: args.appointmentId });
+  if (!(BLOCKING_STATUSES as readonly string[]).includes(appt.status)) {
+    throw new BookingError("invalid_transition", `Cannot reschedule a ${appt.status} booking`, {
+      status: appt.status,
+    });
+  }
+  const service = await loadService(db, args.orgId, appt.serviceId);
+  const offered = await findOfferedSlot(
+    db,
+    {
+      orgId: args.orgId,
+      serviceId: appt.serviceId,
+      startsAt: args.startsAt,
+      locationId: appt.locationId,
+      resourceId: args.resourceId,
+      excludeAppointmentId: appt.id,
+    },
+    now,
+  );
+  // Prefer keeping the same stylist/bay when it is free.
+  const candidates = [...offered.resourceIds].sort((a, b) =>
+    a === appt.resourceId ? -1 : b === appt.resourceId ? 1 : 0,
+  );
+  const { startsAt, endsAt, block } = blockFor(
+    args.startsAt,
+    service.durationMin,
+    service.bufferBeforeMin,
+    service.bufferAfterMin,
+  );
+
+  return db.transaction(async (tx) => {
+    for (const resourceId of candidates) {
+      const [locked] = await tx
+        .select({ id: resources.id })
+        .from(resources)
+        .where(and(eq(resources.orgId, args.orgId), eq(resources.id, resourceId)))
+        .for("update");
+      if (!locked) continue;
+      const conflicts = await tx
+        .select({ id: appointments.id })
+        .from(appointments)
+        .where(
+          and(
+            eq(appointments.resourceId, resourceId),
+            ne(appointments.id, appt.id),
+            lt(appointments.blockStartsAt, block.end),
+            gt(appointments.blockEndsAt, block.start),
+            blockingPredicate(now),
+          ),
+        );
+      if (conflicts.length) continue;
+      const [updated] = await tx
+        .update(appointments)
+        .set({
+          resourceId,
+          startsAt,
+          endsAt,
+          blockStartsAt: block.start,
+          blockEndsAt: block.end,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(appointments.id, appt.id),
+            eq(appointments.orgId, args.orgId),
+            inArray(appointments.status, [...BLOCKING_STATUSES]),
+          ),
+        )
+        .returning();
+      if (!updated) throw new BookingError("invalid_transition", "Booking changed while rescheduling");
+      await audit(tx, args.orgId, args.actor, "reschedule", "appointment", appt.id, {
+        from: appt.startsAt.toISOString(),
+        to: startsAt.toISOString(),
+        resourceId,
+      });
+      return updated;
+    }
+    throw new BookingError("slot_unavailable", "That time was just taken. Please pick another slot.", {
+      startsAt: args.startsAt.toISOString(),
+    });
+  });
 }
 
 // ---------------------------------------------------------------- transitions
@@ -697,7 +818,13 @@ export async function listCustomerUpcoming(
 /** Owner view: bookings in a time range. */
 export async function listBookings(
   db: Executor,
-  args: { orgId: string; from: Date; to: Date; status?: string[]; limit?: number },
+  args: {
+    orgId: string;
+    from: Date;
+    to: Date;
+    status?: string[] | undefined;
+    limit?: number | undefined;
+  },
 ) {
   return db
     .select({

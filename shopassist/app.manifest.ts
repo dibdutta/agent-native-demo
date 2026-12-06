@@ -1,23 +1,45 @@
 export default {
   ...{
   "id": "shopassist",
-  "displayName": "Shopassist",
+  "displayName": "ShopAssist",
   "aliases": [],
   "routing": {
-    "domainSummary": "Shopassist workspace for chat threads and agent-assisted work",
+    "domainSummary": "ShopAssist: bookings, services, staff/bays and opening hours for one salon or car garage",
     "canonicalIntents": [
+      "show today's bookings",
+      "book an appointment for a customer",
+      "find a free slot",
+      "cancel or reschedule a booking",
+      "block a holiday or staff leave",
+      "change services, prices or opening hours",
       "open home",
       "start a chat",
       "open a chat thread"
     ],
     "entityNouns": [
+      "booking",
+      "appointment",
+      "service",
+      "stylist",
+      "bay",
+      "customer",
       "chat thread"
     ],
     "negativeDisambiguators": []
   },
   "screens": {
-    "defaultLandingScreen": "home",
+    "defaultLandingScreen": "shop-bookings",
     "definitions": {
+      "shop-bookings": {
+        "show": {
+          "route": "/shop"
+        }
+      },
+      "shop-setup": {
+        "show": {
+          "route": "/shop/setup"
+        }
+      },
       "home": {
         "show": {
           "route": "/home"

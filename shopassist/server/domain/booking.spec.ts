@@ -199,7 +199,7 @@ describe("createBooking", () => {
 
   it("writes an audit entry for each booking", async () => {
     const appt = await book();
-    const log = await db.select().from(schema.auditLog);
+    const log = (await db.select().from(schema.auditLog)).filter((e) => e.entity === "appointment");
     expect(log).toEqual([
       expect.objectContaining({ orgId: SALON_ORG, action: "create-booking", entityId: appt.id }),
     ]);

@@ -35,3 +35,26 @@ Before building common workspace or agent UI, read `agent-native-toolkit`; for s
 ## App quality
 
 Apply the five stages in `app-quality-bar` before presenting changed workflows as ready. Keep the design decisions in `DESIGN.md` and routing and actions in `app.manifest.ts`. Use the 12-row blind visual review and 60-second Playwright walkthrough against the running app.
+
+## ShopAssist (salon & garage bookings)
+
+Owner/staff app for one shop per organization. `/shop` = day view of bookings (`?date=YYYY-MM-DD`), `/shop/setup` = profile, booking rules, services, stylists/bays, hours, holidays. Chat stays at `/chat`.
+
+- Domain logic lives in `server/domain/*` (tested); actions are thin wrappers. Never write `shop_*` tables with raw SQL.
+- Bookings only via `book-appointment`/`update-appointment`; they reject overlaps and closed/off-grid times with `slot_unavailable`. Offer `find-slots` times instead of guessing.
+- Garages (`vertical: "garage"`) need `vehicle.regNumber`. Salons book stylists, garages book bays.
+- Times: shop-local display, ISO 8601 with offset in actions; weekday 0 = Sunday; prices in ₹ (`priceRupees`).
+- `navigation`: view `shop-bookings` (with `date`) or `shop-setup`.
+- Customer WhatsApp/web chat is NOT this agent: it uses `server/receptionist/tools.ts` with a fixed shop + customer session.
+
+| Action | Purpose |
+|---|---|
+| get-shop | Setup, ids, hours, preferences |
+| setup-shop | Create the shop (salon/garage) |
+| update-shop | Profile, address, contacts, booking rules |
+| save-service / save-staff-or-bay | Add or edit services, stylists/bays |
+| set-hours / block-time / unblock-time | Weekly hours, holidays, leave |
+| list-appointments / find-slots | Bookings in a range; free times |
+| book-appointment | Book for a customer |
+| update-appointment | confirm, cancel (approval), complete, no_show, reschedule |
+| list-customers | Search customers |
