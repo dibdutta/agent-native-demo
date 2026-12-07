@@ -21,7 +21,8 @@ import { z } from "zod";
 import type { Vertical } from "../db/schema.js";
 import type { Db } from "../domain/booking.js";
 import { BookingError } from "../domain/errors.js";
-import { getPublicShopView } from "../domain/public.js";
+import { type PublicShopView, getPublicShopView } from "../domain/public.js";
+import { addDays } from "../domain/time.js";
 import { callReceptionistTool, createReceptionistTools } from "./tools.js";
 
 /** Low-cost model for customer chat. Change here to upgrade (e.g. "gpt-5.4-mini"). */
@@ -81,6 +82,19 @@ export function sanitizeHistory(raw: unknown[]): ModelMessage[] {
   return messages;
 }
 
+/** The next 14 days as "Mon 2026-12-07 (today), Tue 2026-12-08, …", closed days marked. */
+function calendar(v: PublicShopView) {
+  const days: string[] = [];
+  for (let i = 0; i < 14; i++) {
+    const date = addDays(v.booking.today, i);
+    if (date > v.booking.lastDate) break;
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    const closed = !v.hours.find((h) => h.weekday === weekday)?.spans.length;
+    days.push(`${WEEKDAYS[weekday]!.slice(0, 3)} ${date}${i === 0 ? " (today)" : ""}${closed ? " (closed)" : ""}`);
+  }
+  return days.join(", ");
+}
+
 async function systemPrompt(db: Db, input: ReceptionistTurnInput, now: Date) {
   const v = await getPublicShopView(db, input.shop.orgId, now);
   const today = v.booking.today;
@@ -90,6 +104,7 @@ async function systemPrompt(db: Db, input: ReceptionistTurnInput, now: Date) {
     `You are the booking assistant for "${v.name}", a ${v.vertical === "garage" ? "car service garage" : "salon"} in ${v.city ?? "India"}.`,
     `You are chatting with ${input.customer.name} (their number is already known; never ask for it).`,
     `Today is ${weekday}, ${today} (${v.timeZone}). Customers can book until ${v.booking.lastDate}.`,
+    `Calendar (use it to turn "tomorrow", "this Friday", "next Saturday" into a date yourself): ${calendar(v)}`,
     "",
     "Shop facts (use these; call get_shop_info only if something is missing):",
     `Address: ${[v.address, v.city, v.pincode].filter(Boolean).join(", ") || "not given"}${v.mapUrl ? ` · Map: ${v.mapUrl}` : ""}`,
@@ -99,12 +114,21 @@ async function systemPrompt(db: Db, input: ReceptionistTurnInput, now: Date) {
       .join("; ")}`,
     "Services (id | name | minutes | price):",
     ...v.services.map(
-      (s) => `- ${s.id} | ${s.name} | ${s.durationMin} | ${s.priceRupees === null ? "on inspection" : s.priceRupees === 0 ? "free" : `₹${s.priceRupees}`}`,
+      (s) =>
+        `- ${s.id} | ${s.name} | ${s.durationMin} | ${s.priceRupees === null ? "on inspection" : s.priceRupees === 0 ? "free" : `₹${s.priceRupees}`}${s.resourceIds.length ? "" : " | NOT bookable online (call the shop)"}`,
     ),
     `${who === "bay" ? "Bays" : "Stylists"} (id | name): ${v.resources.map((r) => `${r.id} | ${r.name}`).join("; ")}`,
     "",
+    ...(v.booking.online
+      ? []
+      : [
+          "",
+          "IMPORTANT: this shop is not taking online bookings right now. Do not call find_slots or hold_slot. Answer questions, and ask the customer to call or WhatsApp the shop (give the contact above) to book.",
+        ]),
+    "",
     "How to book:",
-    "1. Agree the service and date. Call find_slots and offer only times it returns (a few, not the whole list). Leave resourceId out unless the customer named a stylist/bay.",
+    "1. Agree the service and date. Work out the date from the calendar; don't ask the customer to spell it out. \"Next <day>\" means the first upcoming one; say the date you picked (e.g. Sat 12 Dec) so they can correct you. Call find_slots and offer only times it returns (a few, not the whole list). Leave resourceId out unless the customer named a stylist/bay.",
+    "   If find_slots returns no slots, tell the customer its note. reason closed or fully_booked: offer the next open days. reason not_bookable_online: don't try other dates; give the shop's contact instead.",
     v.booking.needsVehicle
       ? "2. Garages need the car registration number (e.g. MH12AB1234); ask make/model and the problem in one short question."
       : `2. Ask if they prefer a ${who}; otherwise any ${who} is fine.`,

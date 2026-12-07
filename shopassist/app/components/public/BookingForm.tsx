@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addDays } from "@/lib/shop-time";
 
-import { type BookingSummary, type PublicShop, type Slot, PublicApiError, publicApi, setAccessToken } from "./api";
+import { type BookingSummary, type PublicShop, type Slot, PublicApiError, contactHref, publicApi, setAccessToken } from "./api";
 import { CopyPrivateLink, useAccessToken } from "./MyBookings";
 
 const ANY = "any";
@@ -85,7 +85,9 @@ export function BookingConfirmation({
 export function BookingForm({ shop, onShowMine }: { shop: PublicShop; onShowMine?: (() => void) | undefined }) {
   const t = useT();
   const isGarage = shop.booking.needsVehicle;
-  const [serviceId, setServiceId] = useState<string | null>(shop.services[0]?.id ?? null);
+  const [serviceId, setServiceId] = useState<string | null>(
+    shop.services.find((s) => s.resourceIds.length)?.id ?? null,
+  );
   const [resourceId, setResourceId] = useState<string>(ANY);
   const [date, setDate] = useState(shop.booking.today);
   const [slot, setSlot] = useState<Slot | null>(null);
@@ -130,6 +132,7 @@ export function BookingForm({ shop, onShowMine }: { shop: PublicShop; onShowMine
     setError(null);
   };
 
+  if (!shop.booking.online) return <OfflineNotice shop={shop} />;
   if (booked) return <BookingConfirmation shop={shop} booking={booked} onAnother={reset} onShowMine={onShowMine} />;
 
   const submit = async (e: React.FormEvent) => {
@@ -181,17 +184,23 @@ export function BookingForm({ shop, onShowMine }: { shop: PublicShop; onShowMine
         <div className="grid gap-2 sm:grid-cols-2">
           {shop.services.map((s) => {
             const selected = s.id === serviceId;
+            const bookable = s.resourceIds.length > 0;
             return (
               <label
                 key={s.id}
-                className={`flex cursor-pointer flex-col gap-0.5 rounded-lg border p-3 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
-                  selected ? "border-foreground bg-accent" : "hover:bg-accent/50"
+                className={`flex flex-col gap-0.5 rounded-lg border p-3 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
+                  !bookable
+                    ? "cursor-not-allowed opacity-60"
+                    : selected
+                      ? "cursor-pointer border-foreground bg-accent"
+                      : "cursor-pointer hover:bg-accent/50"
                 }`}
               >
                 <input
                   type="radio"
                   name="service"
                   value={s.id}
+                  disabled={!bookable}
                   checked={selected}
                   onChange={() => {
                     setServiceId(s.id);
@@ -209,6 +218,7 @@ export function BookingForm({ shop, onShowMine }: { shop: PublicShop; onShowMine
                       ? t("publicShop.free")
                       : rupees(s.priceRupees)}
                 </span>
+                {bookable ? null : <span className="text-xs text-muted-foreground">{t("publicShop.callToBook")}</span>}
               </label>
             );
           })}
@@ -387,5 +397,31 @@ export function BookingForm({ shop, onShowMine }: { shop: PublicShop; onShowMine
         </p>
       ) : null}
     </form>
+  );
+}
+
+/** Shown instead of the form when no stylist/bay takes online bookings. */
+function OfflineNotice({ shop }: { shop: PublicShop }) {
+  const t = useT();
+  const reachable = shop.contacts.filter((c) => c.kind === "phone" || c.kind === "whatsapp");
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-dashed p-6 text-sm">
+      <h3 className="font-semibold">{t("publicShop.offlineTitle")}</h3>
+      <p className="text-muted-foreground">{t("publicShop.offlineBody")}</p>
+      {reachable.length ? (
+        <div className="flex flex-wrap gap-2">
+          {reachable.map((c) => {
+            const href = contactHref(c.kind, c.value);
+            return href ? (
+              <Button key={`${c.kind}-${c.value}`} variant="outline" size="sm" asChild>
+                <a href={href} target={c.kind === "whatsapp" ? "_blank" : undefined} rel="noreferrer">
+                  {c.kind === "whatsapp" ? t("publicShop.whatsappShop") : t("publicShop.callShop")} · {c.value}
+                </a>
+              </Button>
+            ) : null;
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }

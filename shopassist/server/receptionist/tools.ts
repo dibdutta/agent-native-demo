@@ -127,7 +127,7 @@ export function createReceptionistTools(db: Db, session: CustomerSession, opts: 
 
     find_slots: {
       description:
-        "Free start times for a service on one date (shop's local date). Returns up to 12 slots with startsAt (ISO) and a label. Optionally for one stylist/bay.",
+        "Free start times for a service on one date (shop's local date). Returns up to 12 slots with startsAt (ISO) and a label. Optionally for one stylist/bay. When there are none, also returns reason (not_bookable_online | closed | outside_booking_window | fully_booked) and a note to pass on.",
       schema: z.strictObject({
         serviceId: z.string().min(1).describe("Service id from get_shop_info"),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Local date YYYY-MM-DD"),

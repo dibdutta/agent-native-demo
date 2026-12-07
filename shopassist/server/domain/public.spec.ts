@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import * as schema from "../db/schema.js";
 
 import { callReceptionistTool, createReceptionistTools } from "../receptionist/tools.js";
 import { createTestDb } from "../test/test-db.js";
@@ -50,6 +53,28 @@ describe("public shop view", () => {
     await expect(findPublicSlots(db, "garage", { serviceId, date: "tomorrow" }, NOW)).rejects.toMatchObject({
       code: "invalid_input",
     });
+  });
+});
+
+describe("empty slot lists say why", () => {
+  it("separates closed days, the booking window, and services nobody can take", async () => {
+    const serviceId = garage.serviceIds[0]!;
+    expect(await findPublicSlots(db, "garage", { serviceId, date: "2027-01-10" }, NOW)).toMatchObject({
+      slots: [],
+      reason: "closed", // Sunday
+      note: expect.stringContaining("Sun, 10 Jan"),
+    });
+    expect((await findPublicSlots(db, "garage", { serviceId, date: "2028-01-05" }, NOW)).reason).toBe("outside_booking_window");
+    expect((await getPublicShopView(db, "garage", NOW)).booking.online).toBe(true);
+
+    await db.update(schema.resources).set({ active: false }).where(eq(schema.resources.orgId, "garage"));
+    expect(await findPublicSlots(db, "garage", { serviceId, date: "2027-01-05" }, NOW)).toMatchObject({
+      slots: [],
+      reason: "not_bookable_online",
+    });
+    const v = await getPublicShopView(db, "garage", NOW);
+    expect(v.booking.online).toBe(false);
+    expect(v.services.every((s) => s.resourceIds.length === 0)).toBe(true);
   });
 });
 

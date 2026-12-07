@@ -19,7 +19,7 @@ import {
 import { BookingError } from "./errors.js";
 import { normalizePhone } from "./normalize.js";
 import { issueCustomerToken } from "./customer-access.js";
-import { dateLabel, timeLabel } from "./labels.js";
+import { dateLabel, dayLabel, timeLabel } from "./labels.js";
 import { addDays, zonedDate } from "./time.js";
 
 /** Upcoming bookings one unverified (web) phone number may hold per shop. */
@@ -43,7 +43,7 @@ async function primaryLocation(db: Db, orgId: string) {
   return loc;
 }
 
-export { dateLabel, timeLabel };
+export { dateLabel, dayLabel, timeLabel };
 
 /** The customer-facing profile of a shop. */
 export async function getPublicShopView(db: Db, orgId: string, now = new Date()) {
@@ -120,6 +120,8 @@ export async function getPublicShopView(db: Db, orgId: string, now = new Date())
     })),
     resources: res,
     booking: {
+      /** False when no active stylist/bay offers any service: nothing can be booked online. */
+      online: svc.some((s) => links.some((l) => l.serviceId === s.id && activeResourceIds.has(l.resourceId))),
       today,
       lastDate: addDays(today, prefs.maxAdvanceDays),
       autoConfirm: prefs.autoConfirm,
@@ -161,7 +163,12 @@ export async function findPublicSlots(
   const today = zonedDate(now, loc.timezone);
   const lastDate = addDays(today, prefs.maxAdvanceDays);
   if (args.date < today || args.date > lastDate) {
-    return { date: args.date, slots: [], note: `Bookings are open from ${today} to ${lastDate}.` };
+    return {
+      date: args.date,
+      slots: [],
+      reason: "outside_booking_window" as SlotsEmptyReason,
+      note: `Bookings are open from ${dayLabel(today)} to ${dayLabel(lastDate)}.`,
+    };
   }
   const [found] = await getAvailableSlots(db, {
     orgId,
@@ -180,7 +187,58 @@ export async function findPublicSlots(
     })
     .slice(0, MAX_PUBLIC_SLOTS)
     .map((s) => ({ startsAt: s.startsAt.toISOString(), label: timeLabel(s.startsAt, loc.timezone) }));
-  return { date: args.date, slots };
+  if (slots.length) return { date: args.date, slots };
+  return { date: args.date, slots, ...(await whyNoSlots(db, orgId, loc.id, args)) };
+}
+
+export type SlotsEmptyReason = "not_bookable_online" | "closed" | "outside_booking_window" | "fully_booked";
+
+/**
+ * Explain an empty slot list so customers (and the chat model) don't keep
+ * trying other dates when the real problem is the shop's setup.
+ */
+async function whyNoSlots(
+  db: Db,
+  orgId: string,
+  locationId: string,
+  args: { serviceId: string; date: string; resourceId?: string | undefined },
+): Promise<{ reason: SlotsEmptyReason; note: string }> {
+  const offeredBy = await db
+    .select({ id: schema.resources.id })
+    .from(schema.resourceServices)
+    .innerJoin(schema.resources, eq(schema.resources.id, schema.resourceServices.resourceId))
+    .where(
+      and(
+        eq(schema.resourceServices.orgId, orgId),
+        eq(schema.resourceServices.serviceId, args.serviceId),
+        eq(schema.resources.locationId, locationId),
+        eq(schema.resources.active, true),
+        ...(args.resourceId ? [eq(schema.resources.id, args.resourceId)] : []),
+      ),
+    )
+    .limit(1);
+  if (!offeredBy.length) {
+    return {
+      reason: "not_bookable_online",
+      note: args.resourceId
+        ? "That stylist/bay doesn't offer this service. Choose anyone."
+        : "This service can't be booked online right now. Please call or WhatsApp the shop.",
+    };
+  }
+  const weekday = new Date(`${args.date}T12:00:00Z`).getUTCDay();
+  const open = await db
+    .select({ id: schema.availabilityRules.id })
+    .from(schema.availabilityRules)
+    .where(
+      and(
+        eq(schema.availabilityRules.orgId, orgId),
+        eq(schema.availabilityRules.locationId, locationId),
+        eq(schema.availabilityRules.weekday, weekday),
+      ),
+    )
+    .limit(1);
+  if (!open.length) return { reason: "closed", note: `The shop is closed on ${dayLabel(args.date)}.` };
+  return { reason: "fully_booked", note: `No free times on ${dayLabel(args.date)}. Try another day.` };
 }
 
 /** Unverified phone numbers can't pile up bookings at one shop. */

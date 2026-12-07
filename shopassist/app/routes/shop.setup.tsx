@@ -3,7 +3,7 @@ import { useT } from "@agent-native/core/client/i18n";
 import { SafeDestructiveAction } from "@agent-native/toolkit/craft";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { useOutletContext } from "react-router";
+import { useLocation, useOutletContext } from "react-router";
 import { toast } from "sonner";
 
 import { shopErrorMessage } from "@/lib/shop-errors";
@@ -15,9 +15,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { addDays, formatDateTime, localToIso, todayIn, WEEKDAYS } from "@/lib/shop-time";
 
-function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
+function Section({ title, children, aside, id }: { title: string; children: ReactNode; aside?: ReactNode; id?: string }) {
   return (
-    <section className="flex flex-col gap-3 border-b px-6 py-5 last:border-b-0">
+    <section id={id} className="flex scroll-mt-4 flex-col gap-3 border-b px-6 py-5 last:border-b-0">
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">{title}</h2>
         <div className="ml-auto">{aside}</div>
@@ -340,7 +340,7 @@ function TeamSection({ o }: { o: ShopOverview }) {
   const save = useSave("save-staff-or-bay");
   const [newName, setNewName] = useState("");
   return (
-    <Section title={t("shop.team")}>
+    <Section id="team" title={t("shop.team")}>
       <ul className="flex flex-col gap-2">
         {o.resources.map((r) => (
           <li key={r.id} className="flex items-center gap-3">
@@ -516,6 +516,10 @@ function ClosuresSection({ o }: { o: ShopOverview }) {
 
 export default function ShopSetup() {
   const o = useOutletContext<ShopOverview>();
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [hash]);
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col">
       <ProfileSection o={o} />
