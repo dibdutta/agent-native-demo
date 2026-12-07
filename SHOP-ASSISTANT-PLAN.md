@@ -198,6 +198,7 @@ Every tenant table has `org_id` (shop) + timestamps. Postgres **Row-Level Securi
 
 **Public (customer):** `get-business-info`, `list-locations`, `list-services`, `get-available-slots`, `hold-slot`, `create-booking`, `list-my-bookings`, `reschedule-my-booking`, `cancel-my-booking`, `handoff-to-human`
 _(Built in step 5 as **session-bound tools**, not `defineAction`s: `createReceptionistTools(db, {orgId, phone, channel})` in `server/receptionist/tools.ts`, strict zod schemas, all logic in `server/domain/*`. Reason: every `defineAction` is also an HTTP/CLI/MCP endpoint, and an anonymous action that takes a phone number would let anyone read another customer's bookings. The shop and customer come from the verified session (WhatsApp sender, or OTP on the booking page), never from tool arguments. The public booking page will call the same tools through custom `/api/public/*` routes. Owners use the equivalent owner actions.)_
+_(Step 6, built: public page `/b/<slug>` with a booking form and a web chat on `gpt-5.4-nano`. Web phone numbers are unverified until OTP, so web chat omits `list-my-bookings`/`cancel-my-booking`, and each number may hold 3 upcoming web bookings per shop.)_
 
 **Platform admin:** `list-tenants`, `set-plan`, `suspend-tenant`, `get-usage`, `impersonate` (audited)
 

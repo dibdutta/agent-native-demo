@@ -1,11 +1,15 @@
+import { appPath } from "@agent-native/core/client/api-path";
 import { useActionQuery } from "@agent-native/core/client/hooks";
 import { useT } from "@agent-native/core/client/i18n";
 import { ResourceStateBoundary } from "@agent-native/toolkit/craft";
+import { IconCopy, IconExternalLink } from "@tabler/icons-react";
 import { NavLink, Outlet } from "react-router";
+import { toast } from "sonner";
 
 import { Onboarding } from "@/components/shop/Onboarding";
 import type { ShopOverview } from "@/components/shop/types";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +52,29 @@ export default function ShopLayout() {
               <Badge variant="secondary" title={t("shop.code")}>
                 {overview.shop.shopCode}
               </Badge>
+              <div className="flex items-center gap-1">
+                <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5">
+                  <a href={appPath(`/b/${overview.shop.slug}`)} target="_blank" rel="noopener noreferrer">
+                    <IconExternalLink className="size-4" aria-hidden /> {t("shop.publicPage")}
+                  </a>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label={t("shop.copyLink")}
+                  title={t("shop.copyLink")}
+                  onClick={() => {
+                    const url = new URL(appPath(`/b/${overview.shop.slug}`), window.location.origin).toString();
+                    void navigator.clipboard.writeText(url).then(
+                      () => toast.success(t("shop.linkCopied")),
+                      () => toast.message(url),
+                    );
+                  }}
+                >
+                  <IconCopy className="size-4" aria-hidden />
+                </Button>
+              </div>
               <nav className="ml-auto flex gap-1">
                 <NavLink to="/shop" end className={tab}>
                   {t("shop.bookingsTab")}

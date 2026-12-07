@@ -25,6 +25,7 @@ import { Layout as AppLayout } from "@/components/layout/Layout";
 import { AppToolkitProvider } from "@/components/ui/toolkit-provider";
 import { useNavigationState } from "@/hooks/use-navigation-state";
 import { APP_TITLE } from "@/lib/app-config";
+import { isPublicPagePath } from "@/lib/public-paths";
 import {
   HOME_PATH,
   isChatPathname,
@@ -185,6 +186,16 @@ export default function Root() {
   // The path, not the visitor, picks the shell, so the SSR shell stays one
   // cached page per URL.
   const { pathname } = useLocation();
+  if (isPublicPagePath(pathname)) {
+    // Public shop pages: no sign-in, no app shell, no owner sync or WebMCP.
+    return (
+      <AppToolkitProvider>
+        <AppProviders queryClient={queryClient} isPublicPath disableWebMcp i18n={{ catalog: i18nCatalog }}>
+          <Outlet />
+        </AppProviders>
+      </AppToolkitProvider>
+    );
+  }
   return (
     <AppToolkitProvider>
       <AppProviders

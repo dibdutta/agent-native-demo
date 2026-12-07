@@ -24,6 +24,9 @@ const INITIAL_TOOL_NAMES = [
 
 export default createAgentChatPlugin({
   appId: "shopassist",
+  // Owner assistant model: AGENT_MODEL in .env (gpt-5.4-mini) or Settings →
+  // Agent. Customer chat uses gpt-5.4-nano: server/receptionist/chat.ts.
+  reasoningEffort: "low",
   mentionProviders: {
     chats: {
       label: "composerSources.group",

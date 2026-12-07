@@ -18,25 +18,33 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import * as schema from "../db/schema.js";
-import {
-  type Db,
-  cancelBooking,
-  confirmHold,
-  createBooking,
-  getAvailableSlots,
-  getBookingPreferences,
-  listCustomerUpcoming,
-} from "../domain/booking.js";
+import { type Db, cancelBooking, confirmHold, createBooking, listCustomerUpcoming } from "../domain/booking.js";
 import { BookingError } from "../domain/errors.js";
 import { normalizePhone } from "../domain/normalize.js";
-import { addDays, zonedDate } from "../domain/time.js";
+import {
+  assertWebBookingLimit,
+  dateLabel,
+  describeBooking,
+  findPublicSlots,
+  getPublicShopView,
+  timeLabel,
+} from "../domain/public.js";
 
 export interface CustomerSession {
   orgId: string;
-  /** Verified sender (WhatsApp wa_id or OTP-verified phone). */
+  /** WhatsApp: the verified sender (wa_id). Web: typed by the visitor, NOT verified. */
   phone: string;
   channel: "whatsapp" | "web";
 }
+
+/**
+ * Tools that read or change a customer's existing bookings need a verified
+ * phone number. On the web the number is only typed in, so they are left out:
+ * otherwise anyone could type someone else's number and see or cancel their
+ * bookings. (Web OTP can add them back later.)
+ */
+const VERIFIED_PHONE_ONLY = new Set(["my_bookings", "cancel_my_booking"]);
+
 
 export interface ReceptionistTool {
   description: string;
@@ -48,13 +56,6 @@ export interface ReceptionistTool {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MAX_SLOTS = 12;
-
-function timeLabel(d: Date, timeZone: string) {
-  return d.toLocaleTimeString("en-IN", { timeZone, hour: "numeric", minute: "2-digit", hour12: true });
-}
-function dateLabel(d: Date, timeZone: string) {
-  return d.toLocaleDateString("en-IN", { timeZone, weekday: "short", day: "numeric", month: "short" });
-}
 
 export function createReceptionistTools(db: Db, session: CustomerSession, opts: { now?: () => Date } = {}) {
   const now = opts.now ?? (() => new Date());
@@ -98,51 +99,26 @@ export function createReceptionistTools(db: Db, session: CustomerSession, opts: 
         "Shop details for answering questions: name, address, contacts, opening hours, services (id, duration, price in ₹) and stylists/bays (id, name).",
       schema: z.strictObject({}),
       execute: async () => {
-        const [shop] = await db.select().from(schema.shops).where(eq(schema.shops.orgId, orgId)).limit(1);
-        if (!shop) throw new BookingError("not_found", "Shop not found.");
-        const loc = await location();
-        const [contacts, svc, res, rules] = await Promise.all([
-          db
-            .select({ kind: schema.shopContacts.kind, value: schema.shopContacts.value, label: schema.shopContacts.label })
-            .from(schema.shopContacts)
-            .where(and(eq(schema.shopContacts.orgId, orgId), eq(schema.shopContacts.isPublic, true)))
-            .limit(10),
-          db
-            .select()
-            .from(schema.services)
-            .where(and(eq(schema.services.orgId, orgId), eq(schema.services.active, true)))
-            .orderBy(asc(schema.services.name))
-            .limit(50),
-          db
-            .select({ id: schema.resources.id, name: schema.resources.name, kind: schema.resources.kind })
-            .from(schema.resources)
-            .where(and(eq(schema.resources.orgId, orgId), eq(schema.resources.active, true)))
-            .limit(30),
-          db
-            .select()
-            .from(schema.availabilityRules)
-            .where(and(eq(schema.availabilityRules.orgId, orgId), eq(schema.availabilityRules.locationId, loc.id))),
-        ]);
-        const shopHours = rules.filter((r) => r.resourceId === null);
+        const v = await getPublicShopView(db, orgId, now());
         return {
-          name: shop.name,
-          type: shop.vertical,
-          description: shop.description,
-          address: [loc.address, loc.city, loc.pincode].filter(Boolean).join(", "),
-          mapUrl: loc.mapUrl,
-          contacts,
-          openingHours: WEEKDAYS.map((day, i) => {
-            const spans = shopHours.filter((r) => r.weekday === i).map((r) => `${r.startTime}–${r.endTime}`);
-            return `${day}: ${spans.length ? spans.join(", ") : "closed"}`;
-          }),
-          services: svc.map((s) => ({
-            id: s.id,
-            name: s.name,
-            durationMin: s.durationMin,
-            price: s.pricePaise === null ? "on inspection" : `₹${s.pricePaise / 100}`,
+          name: v.name,
+          type: v.vertical,
+          description: v.description,
+          address: [v.address, v.city, v.pincode].filter(Boolean).join(", "),
+          mapUrl: v.mapUrl,
+          contacts: v.contacts,
+          openingHours: v.hours.map(
+            (h) => `${WEEKDAYS[h.weekday]}: ${h.spans.length ? h.spans.map((x) => `${x.start}–${x.end}`).join(", ") : "closed"}`,
+          ),
+          services: v.services.map((x) => ({
+            id: x.id,
+            name: x.name,
+            durationMin: x.durationMin,
+            price: x.priceRupees === null ? "on inspection" : `₹${x.priceRupees}`,
           })),
-          [shop.vertical === "garage" ? "bays" : "stylists"]: res.map((r) => ({ id: r.id, name: r.name })),
-          needsVehicle: shop.vertical === "garage",
+          [v.vertical === "garage" ? "bays" : "stylists"]: v.resources,
+          needsVehicle: v.booking.needsVehicle,
+          bookingWindow: `${v.booking.today} to ${v.booking.lastDate}`,
         };
       },
     },
@@ -161,34 +137,8 @@ export function createReceptionistTools(db: Db, session: CustomerSession, opts: 
           .describe('Only slots at or after this local time, e.g. "17:00" for evening'),
       }),
       execute: async (args: { serviceId: string; date: string; resourceId?: string; after?: string }) => {
-        const loc = await location();
-        const prefs = await getBookingPreferences(db, orgId);
-        const today = zonedDate(now(), loc.timezone);
-        if (args.date < today || args.date > addDays(today, prefs.maxAdvanceDays)) {
-          return { slots: [], note: `Bookings are open from ${today} for ${prefs.maxAdvanceDays} days.` };
-        }
-        const [found] = await getAvailableSlots(db, {
-          orgId,
-          serviceId: args.serviceId,
-          fromDate: args.date,
-          toDate: args.date,
-          locationId: loc.id,
-          resourceId: args.resourceId,
-          now: now(),
-        });
-        const slots = (found?.slots ?? [])
-          .filter((s) => {
-            if (!args.after) return true;
-            const hhmm = s.startsAt.toLocaleTimeString("en-GB", {
-              timeZone: loc.timezone,
-              hour: "2-digit",
-              minute: "2-digit",
-            });
-            return hhmm >= args.after;
-          })
-          .slice(0, MAX_SLOTS)
-          .map((s) => ({ startsAt: s.startsAt.toISOString(), label: timeLabel(s.startsAt, loc.timezone) }));
-        return { date: args.date, slots };
+        const found = await findPublicSlots(db, orgId, args, now());
+        return { ...found, slots: found.slots.slice(0, MAX_SLOTS) };
       },
     },
 
@@ -218,6 +168,7 @@ export function createReceptionistTools(db: Db, session: CustomerSession, opts: 
         notes?: string;
       }) => {
         const loc = await location();
+        if (session.channel === "web") await assertWebBookingLimit(db, orgId, phoneE164, now());
         const appt = await createBooking(db, {
           orgId,
           serviceId: args.serviceId,
@@ -248,9 +199,11 @@ export function createReceptionistTools(db: Db, session: CustomerSession, opts: 
       execute: async (args: { appointmentId: string }) => {
         await ownAppointment(args.appointmentId);
         const appt = await confirmHold(db, { orgId, appointmentId: args.appointmentId, actor, now: now() });
+        const loc = await location();
+        const booking = await describeBooking(db, orgId, appt.id, loc.timezone);
         return {
           appointmentId: appt.id,
-          status: appt.status,
+          ...booking,
           message:
             appt.status === "confirmed"
               ? "Booking confirmed."
@@ -313,11 +266,29 @@ export function createReceptionistTools(db: Db, session: CustomerSession, opts: 
     },
   } satisfies Record<string, ReceptionistTool>;
 
+  if (session.channel === "web") {
+    for (const name of VERIFIED_PHONE_ONLY) delete (tools as Partial<typeof tools>)[name as keyof typeof tools];
+  }
   return tools;
 }
 
 export type ReceptionistTools = ReturnType<typeof createReceptionistTools>;
 export type ReceptionistToolName = keyof ReceptionistTools;
+
+/**
+ * Small models often fill optional fields with "", " " or null to mean
+ * "no preference". Treat those as not given (recursively for objects).
+ */
+export function dropBlankArgs(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v === null || v === undefined) continue;
+    if (typeof v === "string" && !v.trim()) continue;
+    out[k] = typeof v === "string" ? v.trim() : dropBlankArgs(v);
+  }
+  return out;
+}
 
 /**
  * Validate and run one tool call from the model. Domain errors come back as
@@ -332,7 +303,7 @@ export async function callReceptionistTool(
     return { ok: false, code: "unknown_tool", message: `No tool named ${name}` };
   }
   const tool = tools[name as ReceptionistToolName] as ReceptionistTool;
-  const parsed = tool.schema.safeParse(rawArgs ?? {});
+  const parsed = tool.schema.safeParse(dropBlankArgs(rawArgs ?? {}));
   if (!parsed.success) {
     return { ok: false, code: "invalid_input", message: parsed.error.issues.map((i) => i.message).join("; ") };
   }
