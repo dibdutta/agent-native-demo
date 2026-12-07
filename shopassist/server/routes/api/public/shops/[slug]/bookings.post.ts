@@ -29,6 +29,6 @@ export default defineEventHandler(async (event) => {
   const shop = await loadPublicShop(event);
   const { website, ...input } = await readValidatedBody(event, Body);
   if (website) return { ok: true }; // quietly drop bot submissions
-  const booking = await publicDomain(() => bookPublic(getDb(), shop.orgId, input));
-  return { ok: true, booking };
+  const { booking, accessToken } = await publicDomain(() => bookPublic(getDb(), shop.orgId, input));
+  return { ok: true, booking, accessToken };
 });

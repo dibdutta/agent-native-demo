@@ -9,7 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addDays } from "@/lib/shop-time";
 
-import { type BookingSummary, type PublicShop, type Slot, PublicApiError, publicApi } from "./api";
+import { type BookingSummary, type PublicShop, type Slot, PublicApiError, publicApi, setAccessToken } from "./api";
+import { CopyPrivateLink, useAccessToken } from "./MyBookings";
 
 const ANY = "any";
 const DAY_CHIPS = 7;
@@ -31,12 +32,15 @@ export function BookingConfirmation({
   shop,
   booking,
   onAnother,
+  onShowMine,
 }: {
   shop: PublicShop;
   booking: BookingSummary;
-  onAnother?: () => void;
+  onAnother?: (() => void) | undefined;
+  onShowMine?: (() => void) | undefined;
 }) {
   const t = useT();
+  const token = useAccessToken(shop.slug);
   const confirmed = booking.status === "confirmed";
   return (
     <div role="status" className="flex flex-col gap-3 rounded-lg border border-emerald-600/30 bg-emerald-50 p-4 dark:bg-emerald-950/30">
@@ -55,6 +59,20 @@ export function BookingConfirmation({
         <span className="text-muted-foreground">{t("publicShop.reference")}: </span>
         <span className="font-mono font-semibold tracking-wider">{booking.reference}</span>
       </p>
+      {token ? (
+        <div className="flex flex-col gap-1.5 rounded-md bg-background/70 p-3">
+          <p className="text-sm font-medium">{t("publicShop.saveLinkTitle")}</p>
+          <p className="text-xs text-muted-foreground">{t("publicShop.saveLinkBody")}</p>
+          <div className="flex flex-wrap gap-2">
+            <CopyPrivateLink slug={shop.slug} token={token} />
+            {onShowMine ? (
+              <Button variant="ghost" size="sm" onClick={onShowMine}>
+                {t("publicShop.seeMyBookings")}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {onAnother ? (
         <Button variant="outline" size="sm" className="self-start" onClick={onAnother}>
           {t("publicShop.bookAnother")}
@@ -64,7 +82,7 @@ export function BookingConfirmation({
   );
 }
 
-export function BookingForm({ shop }: { shop: PublicShop }) {
+export function BookingForm({ shop, onShowMine }: { shop: PublicShop; onShowMine?: (() => void) | undefined }) {
   const t = useT();
   const isGarage = shop.booking.needsVehicle;
   const [serviceId, setServiceId] = useState<string | null>(shop.services[0]?.id ?? null);
@@ -112,7 +130,7 @@ export function BookingForm({ shop }: { shop: PublicShop }) {
     setError(null);
   };
 
-  if (booked) return <BookingConfirmation shop={shop} booking={booked} onAnother={reset} />;
+  if (booked) return <BookingConfirmation shop={shop} booking={booked} onAnother={reset} onShowMine={onShowMine} />;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,7 +139,7 @@ export function BookingForm({ shop }: { shop: PublicShop }) {
     setError(null);
     const [make, ...model] = makeModel.trim().split(/\s+/);
     try {
-      const res = await publicApi<{ ok: boolean; booking?: BookingSummary }>(shop.slug, "/bookings", {
+      const res = await publicApi<{ ok: boolean; booking?: BookingSummary; accessToken?: string }>(shop.slug, "/bookings", {
         method: "POST",
         body: {
           serviceId: service.id,
@@ -142,6 +160,7 @@ export function BookingForm({ shop }: { shop: PublicShop }) {
           ...(website ? { website } : {}),
         },
       });
+      if (res.accessToken) setAccessToken(shop.slug, res.accessToken);
       if (res.booking) setBooked(res.booking);
     } catch (err) {
       const apiErr = err instanceof PublicApiError ? err : new PublicApiError(String(err), 0);

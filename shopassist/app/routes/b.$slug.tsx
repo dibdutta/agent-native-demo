@@ -4,15 +4,16 @@
  * anonymous /api/public/shops/<slug>/* endpoints; no owner actions or settings.
  */
 import { useT } from "@agent-native/core/client/i18n";
-import { IconCalendarEvent, IconCar, IconMessageCircle, IconScissors } from "@tabler/icons-react";
+import { IconCalendarEvent, IconCar, IconLock, IconMessageCircle, IconScissors } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 
 import { BookingForm } from "@/components/public/BookingForm";
 import { ChatBooking } from "@/components/public/ChatBooking";
+import { MyBookings } from "@/components/public/MyBookings";
 import { ShopDetails } from "@/components/public/ShopDetails";
-import { type PublicShop, PublicApiError, publicApi } from "@/components/public/api";
+import { type PublicShop, PublicApiError, captureTokenFromUrl, publicApi } from "@/components/public/api";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -24,6 +25,14 @@ export function meta() {
 export default function PublicShopPage() {
   const t = useT();
   const { slug = "" } = useParams();
+  const [tab, setTab] = useState("form");
+  // Opening a private link (/b/<slug>#k=…) signs the customer in on this device.
+  useEffect(() => {
+    if (/(?:^#|&)k=/.test(window.location.hash)) {
+      captureTokenFromUrl(slug);
+      setTab("mine");
+    }
+  }, [slug]);
   const shop = useQuery({
     queryKey: ["public-shop", slug],
     queryFn: () => publicApi<PublicShop>(slug, ""),
@@ -79,7 +88,7 @@ export default function PublicShopPage() {
 
       <main className="mx-auto grid max-w-5xl gap-8 px-4 py-6 md:grid-cols-[minmax(0,1fr)_20rem] md:py-8">
         <section aria-label={t("publicShop.bookTab")} className="min-w-0">
-          <Tabs defaultValue="form">
+          <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="form" className="gap-1.5">
                 <IconCalendarEvent className="size-4" aria-hidden /> {t("publicShop.bookTab")}
@@ -87,12 +96,18 @@ export default function PublicShopPage() {
               <TabsTrigger value="chat" className="gap-1.5">
                 <IconMessageCircle className="size-4" aria-hidden /> {t("publicShop.chatTab")}
               </TabsTrigger>
+              <TabsTrigger value="mine" className="gap-1.5">
+                <IconLock className="size-4" aria-hidden /> {t("publicShop.myTab")}
+              </TabsTrigger>
             </TabsList>
             <TabsContent value="form">
-              <BookingForm shop={s} />
+              <BookingForm shop={s} onShowMine={() => setTab("mine")} />
             </TabsContent>
             <TabsContent value="chat">
-              <ChatBooking shop={s} />
+              <ChatBooking shop={s} onShowMine={() => setTab("mine")} />
+            </TabsContent>
+            <TabsContent value="mine">
+              <MyBookings shop={s} />
             </TabsContent>
           </Tabs>
         </section>

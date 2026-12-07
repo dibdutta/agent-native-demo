@@ -35,6 +35,8 @@ export interface CustomerSession {
   /** WhatsApp: the verified sender (wa_id). Web: typed by the visitor, NOT verified. */
   phone: string;
   channel: "whatsapp" | "web";
+  /** Web only: true when the customer came in with their private booking link. */
+  verified?: boolean;
 }
 
 /**
@@ -266,7 +268,7 @@ export function createReceptionistTools(db: Db, session: CustomerSession, opts: 
     },
   } satisfies Record<string, ReceptionistTool>;
 
-  if (session.channel === "web") {
+  if (session.channel === "web" && !session.verified) {
     for (const name of VERIFIED_PHONE_ONLY) delete (tools as Partial<typeof tools>)[name as keyof typeof tools];
   }
   return tools;

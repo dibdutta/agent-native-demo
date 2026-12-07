@@ -208,4 +208,23 @@ CREATE TABLE IF NOT EXISTS shop_audit_log (
 CREATE INDEX IF NOT EXISTS idx_sa_audit_log_org_time ON shop_audit_log (org_id, created_at);
 `,
   },
+  {
+    version: 2,
+    name: "shopassist-customer-access",
+    sql: `
+-- Private "my bookings" links for customers (no login). Only a SHA-256 hash
+-- of the secret is stored; the secret itself is shown once to the customer.
+CREATE TABLE IF NOT EXISTS shop_customer_access (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_sa_customer_access_customer ON shop_customer_access (org_id, customer_id);
+`,
+  },
 ];

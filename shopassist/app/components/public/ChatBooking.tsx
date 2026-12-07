@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-import { type BookingSummary, type PublicShop, PublicApiError, publicApi } from "./api";
+import { type BookingSummary, type PublicShop, PublicApiError, publicApi, setAccessToken } from "./api";
 import { BookingConfirmation } from "./BookingForm";
+import { useAccessToken } from "./MyBookings";
 
 type Bubble =
   | { kind: "user" | "assistant" | "error"; text: string }
@@ -32,8 +33,9 @@ function loadState(slug: string): ChatState {
   }
 }
 
-export function ChatBooking({ shop }: { shop: PublicShop }) {
+export function ChatBooking({ shop, onShowMine }: { shop: PublicShop; onShowMine?: (() => void) | undefined }) {
   const t = useT();
+  const token = useAccessToken(shop.slug);
   const [state, setState] = useState<ChatState>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState("");
@@ -58,16 +60,28 @@ export function ChatBooking({ shop }: { shop: PublicShop }) {
 
   const send = async (text: string) => {
     const message = text.trim();
-    if (!message || !state.customer || sending) return;
+    if (!message || (!state.customer && !token) || sending) return;
     setDraft("");
     setSending(true);
-    setState((s) => ({ ...s, bubbles: [...s.bubbles, { kind: "user", text: message }] }));
+    setState((s) => ({
+      ...s,
+      bubbles: [
+        ...(s.bubbles.length === 0 && token ? [{ kind: "assistant" as const, text: t("publicShop.chatGreetingKnown") }] : s.bubbles),
+        { kind: "user", text: message },
+      ],
+    }));
     try {
-      const res = await publicApi<{ reply: string; booking: BookingSummary | null; history: unknown[] }>(
-        shop.slug,
-        "/chat",
-        { method: "POST", body: { customer: state.customer, message, history: state.history } },
-      );
+      const res = await publicApi<{
+        reply: string;
+        booking: BookingSummary | null;
+        history: unknown[];
+        accessToken: string | null;
+      }>(shop.slug, "/chat", {
+        method: "POST",
+        body: { ...(state.customer ? { customer: state.customer } : {}), message, history: state.history },
+        token,
+      });
+      if (res.accessToken) setAccessToken(shop.slug, res.accessToken);
       setState((s) => ({
         ...s,
         history: res.history,
@@ -88,7 +102,11 @@ export function ChatBooking({ shop }: { shop: PublicShop }) {
 
   if (!loaded) return null;
 
-  if (!state.customer) {
+  // Returning customer with a private link: no need to type name/number.
+  const bubbles: Bubble[] =
+    state.bubbles.length === 0 && token ? [{ kind: "assistant", text: t("publicShop.chatGreetingKnown") }] : state.bubbles;
+
+  if (!state.customer && !token) {
     return (
       <form
         className="flex flex-col gap-3"
@@ -159,9 +177,9 @@ export function ChatBooking({ shop }: { shop: PublicShop }) {
         aria-live="polite"
         aria-label={t("publicShop.chatTab")}
       >
-        {state.bubbles.map((b, i) =>
+        {bubbles.map((b, i) =>
           b.kind === "booking" ? (
-            <BookingConfirmation key={i} shop={shop} booking={b.booking} />
+            <BookingConfirmation key={i} shop={shop} booking={b.booking} onShowMine={onShowMine} />
           ) : (
             <div
               key={i}

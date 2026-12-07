@@ -8,7 +8,7 @@
  * - is rate-limited per client IP,
  * - answers domain errors with their message and never leaks stack traces.
  */
-import { type H3Event, HTTPError, getRequestIP, getRouterParam, setResponseHeader } from "h3";
+import { type H3Event, HTTPError, getHeader, getRequestIP, getRouterParam, setResponseHeader } from "h3";
 
 import { getDb } from "../db/index.js";
 import { BookingError } from "../domain/errors.js";
@@ -20,6 +20,15 @@ export async function loadPublicShop(event: H3Event) {
   const shop = await findPublicShop(getDb(), slug);
   if (!shop) throw new HTTPError({ status: 404, message: "Shop not found" });
   return shop;
+}
+
+/**
+ * The customer's private booking link token, sent as "Authorization: Bearer …"
+ * (never in the URL, so it stays out of server and proxy logs).
+ */
+export function customerTokenFrom(event: H3Event) {
+  const m = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(getHeader(event, "authorization") ?? "");
+  return m?.[1] ?? null;
 }
 
 // ---------------------------------------------------------------- rate limit

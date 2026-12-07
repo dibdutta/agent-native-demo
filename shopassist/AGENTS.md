@@ -45,7 +45,7 @@ Owner/staff app for one shop per organization. `/shop` = day view of bookings (`
 - Garages (`vertical: "garage"`) need `vehicle.regNumber`. Salons book stylists, garages book bays.
 - Times: shop-local display, ISO 8601 with offset in actions; weekday 0 = Sunday; prices in ₹ (`priceRupees`).
 - `navigation`: view `shop-bookings` (with `date`) or `shop-setup`.
-- Customers use the public page `/b/<slug>` (no login): `server/routes/api/public/*` + `server/domain/public.ts`. Their chat is NOT this agent: `server/receptionist/chat.ts` (cheap model, tools in `tools.ts`, shop + phone fixed by the session; web chat can't view/cancel bookings).
+- Customers use the public page `/b/<slug>` (no login): `server/routes/api/public/*` + `server/domain/public.ts`. Their chat is NOT this agent: `server/receptionist/chat.ts` (cheap model, tools in `tools.ts`, shop + phone fixed by the session; view/cancel only with the customer's private-link token, `server/domain/customer-access.ts`).
 
 | Action | Purpose |
 |---|---|

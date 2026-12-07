@@ -7,6 +7,7 @@ import { useOutletContext, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { shopErrorMessage } from "@/lib/shop-errors";
+import { AllBookings } from "@/components/shop/AllBookings";
 import { NewBookingDialog } from "@/components/shop/NewBookingDialog";
 import { type ShopOverview, shopTimeZone } from "@/components/shop/types";
 import { Badge } from "@/components/ui/badge";
@@ -113,11 +114,62 @@ export default function ShopBookings() {
     onError: (error) => toast.error(shopErrorMessage(error, t("shop.updateFailed"))),
   });
 
-  const go = (d: string) => setParams((p) => (p.set("date", d), p), { replace: true });
+  const go = (d: string) =>
+    setParams(
+      (p) => {
+        p.set("date", d);
+        p.delete("view");
+        return p;
+      },
+      { replace: true },
+    );
+  const view = params.get("view") === "list" ? "list" : "day";
+  const setView = (v: "day" | "list") =>
+    setParams(
+      (p) => {
+        if (v === "list") p.set("view", "list");
+        else p.delete("view");
+        return p;
+      },
+      { replace: true },
+    );
+  const viewToggle = (
+    <div role="group" aria-label={t("shop.viewToggle")} className="flex rounded-md border p-0.5">
+      {(["day", "list"] as const).map((v) => (
+        <Button
+          key={v}
+          size="sm"
+          variant={view === v ? "secondary" : "ghost"}
+          className="h-7"
+          aria-pressed={view === v}
+          onClick={() => setView(v)}
+        >
+          {v === "day" ? t("shop.dayView") : t("shop.listView")}
+        </Button>
+      ))}
+    </div>
+  );
+
+  if (view === "list") {
+    return (
+      <div className="flex flex-col">
+        <div className="flex flex-wrap items-center gap-2 px-6 py-3">
+          {viewToggle}
+          <Button className="ml-auto" size="sm" onClick={() => setDialogOpen(true)}>
+            <IconPlus className="size-4" />
+            {t("shop.newBooking")}
+          </Button>
+        </div>
+        <AllBookings overview={overview} onOpenDay={go} />
+        <NewBookingDialog open={dialogOpen} onOpenChange={setDialogOpen} overview={overview} date={today} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col">
       <div className="flex flex-wrap items-center gap-2 px-6 py-3">
+        {viewToggle}
         <Button variant="ghost" size="icon" aria-label={t("shop.previousDay")} onClick={() => go(addDays(date, -1))}>
           <IconChevronLeft className="size-4" />
         </Button>

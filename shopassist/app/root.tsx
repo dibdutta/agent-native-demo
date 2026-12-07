@@ -101,9 +101,9 @@ function DbSyncSetup() {
   useDbSync({
     queryClient: qc,
     ignoreSource: TAB_ID,
-    realtime: isPrivateChatRoute(pathname)
-      ? { reason: "Keep chat threads and navigation current across tabs." }
-      : undefined,
+    ...(isPrivateChatRoute(pathname)
+      ? { realtime: { reason: "Keep chat threads and navigation current across tabs." } }
+      : {}),
   });
   return null;
 }

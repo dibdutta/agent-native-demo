@@ -219,6 +219,18 @@ export const notifications = pgTable("shop_notifications", {
   createdAt: createdAt(),
 });
 
+/** Private "my bookings" link for a customer; stores only the token's SHA-256. */
+export const customerAccess = pgTable("shop_customer_access", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull(),
+  customerId: text("customer_id").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: createdAt(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+});
+
 export const auditLog = pgTable("shop_audit_log", {
   id: text("id").primaryKey(),
   orgId: text("org_id").notNull(),

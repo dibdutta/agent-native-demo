@@ -18,6 +18,8 @@ import {
 } from "./booking.js";
 import { BookingError } from "./errors.js";
 import { normalizePhone } from "./normalize.js";
+import { issueCustomerToken } from "./customer-access.js";
+import { dateLabel, timeLabel } from "./labels.js";
 import { addDays, zonedDate } from "./time.js";
 
 /** Upcoming bookings one unverified (web) phone number may hold per shop. */
@@ -41,12 +43,7 @@ async function primaryLocation(db: Db, orgId: string) {
   return loc;
 }
 
-export function timeLabel(d: Date, timeZone: string) {
-  return d.toLocaleTimeString("en-IN", { timeZone, hour: "numeric", minute: "2-digit", hour12: true });
-}
-export function dateLabel(d: Date, timeZone: string) {
-  return d.toLocaleDateString("en-IN", { timeZone, weekday: "short", day: "numeric", month: "short" });
-}
+export { dateLabel, timeLabel };
 
 /** The customer-facing profile of a shop. */
 export async function getPublicShopView(db: Db, orgId: string, now = new Date()) {
@@ -233,7 +230,10 @@ export async function bookPublic(db: Db, orgId: string, input: PublicBookingInpu
     actor,
     now,
   });
-  return describeBooking(db, orgId, appt.id, loc.timezone);
+  const booking = await describeBooking(db, orgId, appt.id, loc.timezone);
+  // Private "my bookings" link for this customer (see customer-access.ts).
+  const accessToken = await issueCustomerToken(db, orgId, appt.customerId, now);
+  return { booking, accessToken };
 }
 
 /** Customer-safe summary of one booking (no ids of other entities). */

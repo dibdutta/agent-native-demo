@@ -64,11 +64,12 @@ describe("bookPublic", () => {
     }); // no vehicle
 
     const vehicle = { regNumber: "MH14CD5678" };
-    const first = await bookPublic(db, "garage", { ...base, vehicle, startsAt: slots[0]!.startsAt }, NOW);
+    const { booking: first, accessToken } = await bookPublic(db, "garage", { ...base, vehicle, startsAt: slots[0]!.startsAt }, NOW);
     expect(first).toMatchObject({ status: "pending", reference: expect.stringMatching(/^[0-9A-F]{8}$/) });
+    expect(accessToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     // the same time on the same bay is gone; the other bay is taken next
-    const again = await bookPublic(db, "garage", { ...base, vehicle, startsAt: slots[0]!.startsAt }, NOW);
+    const { booking: again } = await bookPublic(db, "garage", { ...base, vehicle, startsAt: slots[0]!.startsAt }, NOW);
     expect(again.with).not.toBe(first.with);
     await expect(
       bookPublic(db, "garage", { ...base, vehicle, startsAt: slots[0]!.startsAt, phone: "9811111111" }, NOW),
